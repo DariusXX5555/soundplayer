@@ -1,149 +1,394 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Soundboard</title>
+
+<style>
+body {
+  font-family: Arial, sans-serif;
+}
+
+h1 {
+  background: linear-gradient(
+    90deg,
+    red, orange, yellow, lime, cyan, blue, violet, red
+  );
+  background-size: 300% auto;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  animation: rainbow 5s linear infinite;
+}
+
+@keyframes rainbow {
+  to { background-position: 300% center; }
+}
+
+button {
+  font-size: 1.1em;
+  padding: 10px 18px;
+  cursor: pointer;
+}
+
+#list {
+  width: 100%;
+  font-size: 1.1em;
+}
+
+#vol {
+  width: 100%;
+  height: 35px;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+#drop {
+  border: 2px dashed #888;
+  padding: 20px;
+  text-align: center;
+  margin: 10px 0;
+}
+
+#drop.over {
+  background: #ddd;
+}
+
+@media (max-width: 600px) {
+  button {
+    padding: 12px 16px;
+  }
+
+  #list {
+    height: 220px;
+  }
+}
+</style>
 </head>
+
 <body>
+
 <h1>Soundboard</h1>
 
 <p><input type="file" id="file" accept="audio/*" multiple></p>
 
-<p><input type="search" id="q" placeholder="Search sounds" style="width:100%;font-size:1.1em"></p>
-<select id="list" size="10" style="width:100%;font-size:1.1em"></select>
+<div id="drop">Or drag audio files here!</div>
 
 <p>
-  <button id="play" style="font-size:1.2em;padding:10px 20px">Play</button>
-  <button id="stop" style="font-size:1.2em;padding:10px 20px">Stop</button>
-  <button id="del" style="font-size:1.2em;padding:10px 20px">Delete</button>
+  <input type="search" id="q" placeholder="Search sounds"
+  style="width:100%;font-size:1.1em">
+</p>
+
+<select id="list" size="10"></select>
+
+<p>
+  <button id="play">Play</button>
+  <button id="stop">Stop</button>
+  <button id="del">Delete</button>
 </p>
 
 <p id="now">Nothing playing.</p>
 
-<p>Volume: <input type="range" id="vol" min="0" max="1" step="0.01" value="1" style="width:70%"></p>
+<hr>
+
+<h3>Volume</h3>
+
+<p>
+  <button id="down">−</button>
+  <button id="mute">Mute</button>
+  <button id="up">+</button>
+  <strong id="percent">100%</strong>
+</p>
+
+<input type="range" id="vol"
+min="0" max="1" step="0.01" value="1">
+
+<hr>
 
 <p>
   <label><input type="checkbox" id="loop"> Loop</label>
   <label><input type="checkbox" id="fin"> Fade in</label>
   <label><input type="checkbox" id="fout"> Fade out</label>
-  <label>Fade length: <input type="number" id="fsec" min="0.5" max="30" step="0.5" value="2" style="width:4em"> s</label>
+</p>
+
+<p>
+  Fade length:
+  <input type="number" id="fsec"
+  min="0.5" max="30" step="0.5" value="2"
+  style="width:4em"> s
 </p>
 
 <script>
-var $ = function (id) { return document.getElementById(id); };
-var db, sounds = [], ctx, master, voice = null, timer, cache = {};
+var $ = function (id) {
+  return document.getElementById(id);
+};
+
+var db, sounds = [], ctx, master;
+var voice = null, timer, cache = {};
+var lastVolume = 1;
+
+// Load settings
 try {
   var saved = JSON.parse(localStorage.getItem('sb') || '{}');
+
   $('fin').checked = !!saved.fin;
   $('fout').checked = !!saved.fout;
   $('loop').checked = !!saved.loop;
+
   if (saved.sec) $('fsec').value = saved.sec;
-  if (saved.vol) $('vol').value = saved.vol;
+  if (saved.vol !== undefined) {
+    $('vol').value = saved.vol;
+  }
 } catch (e) {}
+
 function saveSettings() {
   try {
     localStorage.setItem('sb', JSON.stringify({
-      fin: $('fin').checked, fout: $('fout').checked, loop: $('loop').checked,
-      sec: $('fsec').value, vol: $('vol').value
+      fin: $('fin').checked,
+      fout: $('fout').checked,
+      loop: $('loop').checked,
+      sec: $('fsec').value,
+      vol: $('vol').value
     }));
   } catch (e) {}
 }
-$('fin').onchange = $('fout').onchange = $('loop').onchange = $('fsec').onchange = saveSettings;
-$('vol').oninput = function () {
-  if (master) master.gain.value = $('vol').value;
+
+// Volume controls
+function setVolume(value) {
+  value = Math.max(0, Math.min(1, value));
+
+  $('vol').value = value;
+
+  if (value > 0) lastVolume = value;
+
+  if (master) master.gain.value = value;
+
+  $('percent').textContent = Math.round(value * 100) + '%';
+  $('mute').textContent = value === 0 ? 'Unmute' : 'Mute';
+
   saveSettings();
+}
+
+$('vol').oninput = function () {
+  setVolume(Number(this.value));
 };
+
+$('up').onclick = function () {
+  setVolume(Number($('vol').value) + 0.05);
+};
+
+$('down').onclick = function () {
+  setVolume(Number($('vol').value) - 0.05);
+};
+
+$('mute').onclick = function () {
+  if (Number($('vol').value) > 0) {
+    lastVolume = Number($('vol').value);
+    setVolume(0);
+  } else {
+    setVolume(lastVolume || 1);
+  }
+};
+
+setVolume(Number($('vol').value));
+
+$('fin').onchange =
+$('fout').onchange =
+$('loop').onchange =
+$('fsec').onchange = saveSettings;
+
+
+// Database
 function openDB() {
   return new Promise(function (res, rej) {
     var r = indexedDB.open('soundboard', 1);
-    r.onupgradeneeded = function () { r.result.createObjectStore('s', { keyPath: 'id', autoIncrement: true }); };
+
+    r.onupgradeneeded = function () {
+      r.result.createObjectStore('s', {
+        keyPath: 'id',
+        autoIncrement: true
+      });
+    };
+
     r.onsuccess = function () { res(r.result); };
     r.onerror = function () { rej(r.error); };
   });
 }
+
 function run(mode, fn) {
   return new Promise(function (res, rej) {
-    var t = db.transaction('s', mode), rq = fn(t.objectStore('s'));
-    t.oncomplete = function () { res(rq && rq.result); };
-    t.onerror = function () { rej(t.error); };
+    var t = db.transaction('s', mode);
+    var rq = fn(t.objectStore('s'));
+
+    t.oncomplete = function () {
+      res(rq && rq.result);
+    };
+
+    t.onerror = function () {
+      rej(t.error);
+    };
   });
 }
+
+
+// Sound list
 function render() {
-  var keep = $('list').value, q = $('q').value.toLowerCase();
-  sounds.sort(function (a, b) { return a.name.localeCompare(b.name, undefined, { numeric: true }); });
+  var keep = $('list').value;
+  var q = $('q').value.toLowerCase();
+
+  sounds.sort(function (a, b) {
+    return a.name.localeCompare(
+      b.name, undefined, { numeric: true }
+    );
+  });
+
   $('list').innerHTML = '';
+
   sounds.forEach(function (s) {
     if (s.name.toLowerCase().indexOf(q) < 0) return;
+
     var o = document.createElement('option');
     o.value = s.id;
     o.textContent = s.name;
+
     $('list').appendChild(o);
   });
+
   if (keep) $('list').value = keep;
 }
+
 $('q').oninput = render;
+
 openDB().then(function (d) {
   db = d;
-  return run('readonly', function (s) { return s.getAll(); });
+
+  return run('readonly', function (s) {
+    return s.getAll();
+  });
+
 }).then(function (all) {
   sounds = all || [];
   render();
+
 }).catch(function () {
-  $('now').textContent = 'Storage not available - sounds will not be kept.';
+  $('now').textContent =
+    'Storage not available - sounds will not be kept.';
 });
-$('file').onchange = async function (e) {
-  for (var i = 0; i < e.target.files.length; i++) {
-    var f = e.target.files[i];
-    var rec = { name: f.name, blob: f };
-    try { rec.id = await run('readwrite', function (s) { return s.add(rec); }); }
-    catch (err) { rec.id = Date.now() + i; }
+
+
+// Import sounds
+async function addFiles(files) {
+  for (var i = 0; i < files.length; i++) {
+    var f = files[i];
+
+    if (!f.type.startsWith('audio/')) continue;
+
+    var rec = {
+      name: f.name,
+      blob: f
+    };
+
+    try {
+      rec.id = await run('readwrite', function (s) {
+        return s.add(rec);
+      });
+    } catch (err) {
+      rec.id = Date.now() + i;
+    }
+
     sounds.push(rec);
   }
+
+  render();
+
+  try {
+    navigator.storage.persist();
+  } catch (e) {}
+}
+
+$('file').onchange = function (e) {
+  addFiles(e.target.files);
   e.target.value = '';
-  render();
-  try { navigator.storage.persist(); } catch (err) {}
 };
-$('del').onclick = async function () {
-  var id = Number($('list').value);
-  var s = sounds.find(function (x) { return x.id === id; });
-  if (!s || !confirm('Delete "' + s.name + '"?')) return;
-  if (voice && voice.id === id) { voice.src.stop(); }
-  try { await run('readwrite', function (st) { return st.delete(id); }); } catch (e) {}
-  delete cache[id];
-  sounds = sounds.filter(function (x) { return x.id !== id; });
-  render();
+
+
+// Drag and drop
+$('drop').ondragover = function (e) {
+  e.preventDefault();
+  this.classList.add('over');
 };
+
+$('drop').ondragleave = function () {
+  this.classList.remove('over');
+};
+
+$('drop').ondrop = function (e) {
+  e.preventDefault();
+  this.classList.remove('over');
+
+  addFiles(e.dataTransfer.files);
+};
+
+
+// Audio
 function audio() {
   if (!ctx) {
-    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    ctx = new (window.AudioContext ||
+      window.webkitAudioContext)();
+
     master = ctx.createGain();
     master.gain.value = $('vol').value;
     master.connect(ctx.destination);
   }
+
   if (ctx.state === 'suspended') ctx.resume();
+
   return ctx;
 }
+
 async function getBuffer(s) {
-  if (!cache[s.id]) cache[s.id] = await audio().decodeAudioData(await s.blob.arrayBuffer());
+  if (!cache[s.id]) {
+    cache[s.id] = await audio().decodeAudioData(
+      await s.blob.arrayBuffer()
+    );
+  }
+
   return cache[s.id];
 }
+
 function time(sec) {
   sec = Math.floor(sec);
-  return Math.floor(sec / 60) + ':' + ('0' + (sec % 60)).slice(-2);
+
+  return Math.floor(sec / 60) + ':' +
+    ('0' + (sec % 60)).slice(-2);
 }
+
 function tick() {
-  if (!voice) { clearInterval(timer); return; }
+  if (!voice) {
+    clearInterval(timer);
+    return;
+  }
+
   var pos = Math.max(0, ctx.currentTime - voice.t);
+
   if (voice.src.loop) pos = pos % voice.len;
-  $('now').textContent = 'Playing: ' + voice.name + '  ' + time(pos) + ' / ' + time(voice.len);
+
+  $('now').textContent =
+    'Playing: ' + voice.name + '  ' +
+    time(pos) + ' / ' + time(voice.len);
 }
+
 function stopVoice(v) {
-  var now = ctx.currentTime, sec = Number($('fsec').value) || 0;
+  var now = ctx.currentTime;
+  var sec = Number($('fsec').value) || 0;
+
   try {
     if ($('fout').checked && sec > 0) {
       v.g.gain.cancelScheduledValues(now);
       v.g.gain.setValueAtTime(v.g.gain.value, now);
+
       v.g.gain.linearRampToValueAtTime(0, now + sec);
       v.src.stop(now + sec + 0.05);
     } else {
@@ -151,44 +396,128 @@ function stopVoice(v) {
     }
   } catch (e) {}
 }
+
+
+// Play
 $('play').onclick = async function () {
   var id = Number($('list').value);
-  var s = sounds.find(function (x) { return x.id === id; });
-  if (!s) { $('now').textContent = 'Select a sound first.'; return; }
+
+  var s = sounds.find(function (x) {
+    return x.id === id;
+  });
+
+  if (!s) {
+    $('now').textContent = 'Select a sound first.';
+    return;
+  }
+
   var c = audio(), buf;
-  try { buf = await getBuffer(s); }
-  catch (e) { $('now').textContent = 'Could not read this file.'; return; }
+
+  try {
+    buf = await getBuffer(s);
+  } catch (e) {
+    $('now').textContent = 'Could not read this file.';
+    return;
+  }
+
   if (voice) stopVoice(voice);
 
-  var src = c.createBufferSource(), g = c.createGain();
+  var src = c.createBufferSource();
+  var g = c.createGain();
+
   src.buffer = buf;
   src.loop = $('loop').checked;
+
   src.connect(g);
   g.connect(master);
 
-  var sec = Number($('fsec').value) || 0, d = buf.duration, t = c.currentTime + 0.02;
+  var sec = Number($('fsec').value) || 0;
+  var d = buf.duration;
+  var t = c.currentTime + 0.02;
+
   var fi = $('fin').checked ? Math.min(sec, d / 2) : 0;
-  var fo = ($('fout').checked && !src.loop) ? Math.min(sec, d / 2) : 0;
+  var fo = ($('fout').checked && !src.loop)
+    ? Math.min(sec, d / 2) : 0;
+
   g.gain.setValueAtTime(fi ? 0 : 1, t);
-  if (fi) g.gain.linearRampToValueAtTime(1, t + fi);
+
+  if (fi) {
+    g.gain.linearRampToValueAtTime(1, t + fi);
+  }
+
   if (fo) {
     g.gain.setValueAtTime(1, t + d - fo);
     g.gain.linearRampToValueAtTime(0, t + d);
   }
 
-  var v = { id: id, name: s.name, src: src, g: g, t: t, len: d };
-  voice = v;
-  src.onended = function () {
-    if (voice === v) { voice = null; $('now').textContent = 'Finished: ' + s.name; }
+  var v = {
+    id: id,
+    name: s.name,
+    src: src,
+    g: g,
+    t: t,
+    len: d
   };
+
+  voice = v;
+
+  src.onended = function () {
+    if (voice === v) {
+      voice = null;
+      $('now').textContent = 'Finished: ' + s.name;
+    }
+  };
+
   src.start(t);
+
   clearInterval(timer);
   timer = setInterval(tick, 250);
+
   tick();
 };
+
+
+// Double-click to play
+$('list').ondblclick = function () {
+  $('play').click();
+};
+
+
+// Stop
 $('stop').onclick = function () {
   if (voice) stopVoice(voice);
 };
+
+
+// Delete
+$('del').onclick = async function () {
+  var id = Number($('list').value);
+
+  var s = sounds.find(function (x) {
+    return x.id === id;
+  });
+
+  if (!s || !confirm('Delete "' + s.name + '"?')) return;
+
+  if (voice && voice.id === id) {
+    voice.src.stop();
+  }
+
+  try {
+    await run('readwrite', function (st) {
+      return st.delete(id);
+    });
+  } catch (e) {}
+
+  delete cache[id];
+
+  sounds = sounds.filter(function (x) {
+    return x.id !== id;
+  });
+
+  render();
+};
+
 </script>
 </body>
 </html>
